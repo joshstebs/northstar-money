@@ -20,6 +20,8 @@ Keep the existing `APP_ENCRYPTION_KEY` and `CRON_SECRET` intact. Changing the en
 
 ## Bank connections and statement imports
 
+Plaid webhooks require an ES256 signature and a matching SHA-256 body hash, with a five-minute timestamp window. The handler rejects malformed claims and bodies above 64 KiB (including chunked requests). Verification keys are checked for expiry, scoped by provider environment/client, refreshed after five minutes, and cached with a 32-key bound. A still-valid cached key can remain usable until its next refresh if Plaid revokes it after retrieval. No bank connection or live webhook was exercised by the offline regression tests.
+
 - **Plaid** uses the Canadian Transactions product. Search for the issuer in the production Link window and authorize only the accounts you want NorthStar to read. A successful build or a provider listing does not establish a working live bank connection.
 - **Flinks** requires `FLINKS_INSTANCE`, `FLINKS_CUSTOMER_ID`, `FLINKS_AUTH_KEY`, `FLINKS_API_SECRET`, and `FLINKS_BASE_URL`. Configure the app origin for the embedded Connect iframe. After consent, NorthStar sends the connection identifier to its authenticated API and stores it encrypted.
 - **PC Financial Mastercard** provides a CSV export in online transaction activity. **Canadian Tire Bank Mastercard** exports Quicken QFX or Microsoft Money OFX in the online statement-period view.
