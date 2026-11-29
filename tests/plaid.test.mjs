@@ -153,3 +153,55 @@ test('Plaid webhooks fail closed when the verification key is rejected', async (
     process.env = old;
   }
 });
+
+test('malformed webhook claims are rejected without throwing or fetching keys', async () => {
+  const old = {...process.env};
+  try {
+    process.env.PLAID_CLIENT_ID = 'client-id';
+    process.env.PLAID_SECRET = 'client-secret';
+    const {module, fetched} = plaidModule();
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const header = {alg: 'ES256', kid: 'kid-1'};
+    const payload = {iat: Math.floor(Date.now() / 1000), request_body_sha256: 'a'.repeat(64)};
+    for (const [h, p] of [[null, payload], [header, null], [[], payload], [header, []],
+      [{...header, kid: 'x'.repeat(201)}, payload], [header, {...payload, iat: 1.5}],
+      [header, {...payload, request_body_sha256: 'not-a-hash'}]]) {
+      assert.equal(await module.verifyPlaidWebhook('{}', `${encode(h)}.${encode(p)}.signature`), false);
+    }
+    assert.equal(await module.verifyPlaidWebhook('{}', 'x'.repeat(8193)), false);
+    assert.equal(fetched.length, 0);
+  } finally { process.env = old; }
+});
+
+test('expired or invalid Plaid keys never authorize a webhook', async () => {
+  const old = {...process.env};
+  try {
+    process.env.PLAID_CLIENT_ID = 'client-id';
+    process.env.PLAID_SECRET = 'client-secret';
+    for (const expired_at of [Math.floor(Date.now() / 1000) - 1, 'invalid']) {
+      let jwk;
+      const fixture = plaidModule({getKey: () => ({...jwk, expired_at})});
+      jwk = fixture.jwk;
+      assert.equal(await fixture.module.verifyPlaidWebhook('{}', signedJwt(fixture.privateKey, '{}')), false);
+    }
+  } finally { process.env = old; }
+});
+
+test('cached Plaid keys are revalidated after five minutes', async () => {
+  const old = {...process.env};
+  const originalNow = Date.now;
+  try {
+    process.env.PLAID_CLIENT_ID = 'client-id';
+    process.env.PLAID_SECRET = 'client-secret';
+    let now = originalNow();
+    Date.now = () => now;
+    let jwk, expired = false;
+    const fixture = plaidModule({getKey: () => ({...jwk, expired_at: expired ? Math.floor(now / 1000) - 1 : null})});
+    jwk = fixture.jwk;
+    assert.equal(await fixture.module.verifyPlaidWebhook('{}', signedJwt(fixture.privateKey, '{}')), true);
+    now += 301_000;
+    expired = true;
+    assert.equal(await fixture.module.verifyPlaidWebhook('{}', signedJwt(fixture.privateKey, '{}')), false);
+    assert.equal(fixture.fetched.length, 2);
+  } finally { Date.now = originalNow; process.env = old; }
+});
