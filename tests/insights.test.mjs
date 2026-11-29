@@ -20,7 +20,7 @@ const planning = load('../lib/finance/planning.ts');
 const classify = load('../lib/finance/classify.ts', {'./planning': planning});
 const dedupe = load('../lib/finance/dedupe.ts', {'./classify': classify});
 const payroll = load('../lib/finance/payroll.ts', {'./planning': planning, 'node:crypto': crypto});
-const thisMonth = new Date();
+const thisMonth = new Date("2026-10-12T12:00:00Z");
 const date = new Date(Date.UTC(thisMonth.getUTCFullYear(), thisMonth.getUTCMonth(), 8, 12));
 const lastMonth = new Date(Date.UTC(thisMonth.getUTCFullYear(), thisMonth.getUTCMonth() - 1, 8, 12));
 const selectedMonth = date.toISOString().slice(0, 7);
@@ -30,7 +30,7 @@ const usd = {currency: 'USD', type: 'depository'};
 
 function reportFor(rows, budgetRows = [], accountRows = [{id: 'bank', currency: 'CAD'}]) {
   const db = {
-    transaction: {findMany: async () => rows},
+    transaction: {findMany: async ({where}) => rows.filter(row => row.date >= where.date.gte && row.date < where.date.lt)},
     budget: {findMany: async () => budgetRows.map(row => ({month: date, ...row}))},
     account: {findMany: async () => accountRows},
     incomeSource: {findMany: async () => []}, user: {findUnique: async () => null}
@@ -38,7 +38,7 @@ function reportFor(rows, budgetRows = [], accountRows = [{id: 'bank', currency: 
   const {spendingInsights} = load('../lib/finance/spending-insights.ts', {
     '@/lib/db': {db}, './planning': planning, './classify': classify, './dedupe': dedupe, './payroll': payroll
   });
-  return spendingInsights(selectedMonth);
+  return spendingInsights(selectedMonth, 6, thisMonth);
 }
 
 test('insights count income, expenses, and normalized budgets with net refunds and without counting transfers or card payments', async () => {
@@ -118,4 +118,14 @@ test('insights do not invent recurring bills from too little history', async () 
   assert.equal(r.recurring.length, 0);
   assert.equal(r.savingsOpportunities.length, 0);
   assert.equal(r.potentialSavingsTotal, 0);
+});
+
+test('current insights exclude tomorrow’s transactions from actual spending', async () => {
+  const forecastDate = new Date("2026-10-13T12:00:00Z");
+  const result = await reportFor([
+    {date, amount: -20, category: 'SHOPPING', description: 'Posted', account: cad},
+    {date: forecastDate, amount: -90, category: 'SHOPPING', description: 'Future', account: cad},
+  ]);
+  assert.equal(result.spending, 20);
+  assert.equal(result.transactionCount, 1);
 });

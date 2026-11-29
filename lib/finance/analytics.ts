@@ -5,11 +5,15 @@ import {analyzeDuplicateAccounts, dedupeTransactions, duplicateAccountMap} from 
 import {paymentCadence} from './payroll';
 const num=(v:unknown)=>Number(v??0);
 const monthKey=(d:Date)=>`${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`;
-export async function financialSnapshot(userId='owner'){
-  const now=new Date(), today=new Date(`${householdDay(now)}T12:00:00Z`),monthStart=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),1)),sixMonthsAgo=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-6,1));
+export async function financialSnapshot(userId='owner', now = new Date()){
+  const day = householdDay(now);
+  const today = new Date(`${day}T00:00:00Z`);
+  const tomorrow = new Date(today.getTime() + 86_400_000);
+  const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+  const sixMonthsAgo = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 6, 1));
   const [accounts,tx,budgets,goals,storedInsights]=await Promise.all([
     db.account.findMany({where:{userId},include:{connection:true,_count:{select:{transactions:true}}},orderBy:{name:'asc'}}),
-    db.transaction.findMany({where:{account:{userId},date:{gte:sixMonthsAgo}},include:{account:true},orderBy:{date:'desc'}}),
+    db.transaction.findMany({where:{account:{userId},date:{gte:sixMonthsAgo,lt:tomorrow}},include:{account:true},orderBy:{date:'desc'}}),
     db.budget.findMany({where:{userId},orderBy:{month:'desc'}}),
     db.goal.findMany({where:{userId},orderBy:{targetDate:'asc'}}),
     db.insight.findMany({where:{userId,dismissed:false},orderBy:{createdAt:'desc'},take:10})

@@ -40,17 +40,24 @@ test('provider category spellings match without rewriting stored values', () => 
   for (const value of ['FOOD_AND_DRINK', 'food and drink', '  Food__AND  Drink ', '_Food__AND Drink_']) assert.equal(normalizeCategory(value), 'FOOD AND DRINK');
 });
 test('financial snapshot counts matching transactions against existing underscore budget', async () => {
-  const now = new Date();
-  const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  // It is still October in Toronto although the UTC clock shows November.
+  const now = new Date('2026-11-01T01:00:00Z');
+  const posted = new Date('2026-10-31T12:00:00Z');
+  const future = new Date('2026-11-01T12:00:00Z');
+  const month = new Date('2026-10-01T00:00:00Z');
   const account = {currency: 'CAD', type: 'depository'};
   const transactions = [
-    {category: 'FOOD_AND_DRINK', amount: -25, date: now, account, pending: false},
-    {category: 'food and drink', amount: -15, date: now, account, pending: false},
-    {category: 'Food_and_Drink', amount: -100, date: now, account, pending: true},
-    {category: 'FOOD_AND_DRINK', amount: 200, date: now, account, pending: false},
+    {category: 'FOOD_AND_DRINK', amount: -25, date: posted, account, pending: false},
+    {category: 'food and drink', amount: -15, date: posted, account, pending: false},
+    {category: 'Food_and_Drink', amount: -100, date: posted, account, pending: true},
+    {category: 'FOOD_AND_DRINK', amount: 200, date: posted, account, pending: false},
+    {category: 'FOOD_AND_DRINK', amount: -700, date: future, account, pending: false},
   ];
   const db = {
-    account: {findMany: async () => []}, transaction: {findMany: async () => transactions},
+    account: {findMany: async () => []}, transaction: {findMany: async ({where}) => {
+      assert.equal(where.date.lt.toISOString(), '2026-11-01T00:00:00.000Z');
+      return transactions.filter(transaction => transaction.date < where.date.lt);
+    }},
     budget: {findMany: async () => [{id: 'b', category: 'FOOD_AND_DRINK', amount: 100, month}]},
     goal: {findMany: async () => []}, insight: {findMany: async () => []},
   };
@@ -58,7 +65,9 @@ test('financial snapshot counts matching transactions against existing underscor
   const dedupe = load('../lib/finance/dedupe.ts', {'./classify': classify});
   const payroll = load('../lib/finance/payroll.ts', {'./planning': planning, 'node:crypto': crypto});
   const {financialSnapshot} = load('../lib/finance/analytics.ts', {'@/lib/db': {db}, './planning': planning, './classify': classify, './dedupe': dedupe, './payroll': payroll});
-  const result = await financialSnapshot();
+  const result = await financialSnapshot('owner', now);
+  assert.equal(result.metrics.spentThisMonth, 40);
+  assert.equal(result.recentTransactions.length, 4);
   assert.equal(result.budgets[0].category, 'FOOD_AND_DRINK');
   assert.equal(result.budgets[0].spent, 40);
   assert.equal(result.budgets[0].remaining, 60);
