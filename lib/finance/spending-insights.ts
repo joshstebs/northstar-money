@@ -11,8 +11,8 @@ export const displayCategory = (name: string) => name.toLowerCase().replace(/\b\
 
 type Detail = {id: string; name: string; amount: number; date: string; category: string};
 
-export async function spendingInsights(requestedMonth?: string, period = 6) {
-  const today = new Date(`${householdDay()}T12:00:00.000Z`);
+export async function spendingInsights(requestedMonth?: string, period = 6, now = new Date()) {
+  const today = new Date(`${householdDay(now)}T12:00:00.000Z`);
   const currentMonth = monthStart(today);
   const firstMonth = monthStart(today, -11);
   const candidate = requestedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)
@@ -26,9 +26,11 @@ export async function spendingInsights(requestedMonth?: string, period = 6) {
   const months = Array.from({length: period === 12 ? 12 : 6}, (_, i) => i);
   const timelineMonths = months.map(i => monthStart(selected, i - months.length + 1));
   const next = monthStart(selected, 1);
+  const tomorrow = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1));
+  const transactionEnd = next < tomorrow ? next : tomorrow;
   const [rawRows, accounts, sourceRows, household] = await Promise.all([
     db.transaction.findMany({
-      where: {account: {userId: 'owner'}, pending: false, date: {gte: hasRollover && earliestBudget && earliestBudget < timelineMonths[0] ? monthStart(earliestBudget) : timelineMonths[0], lt: next}},
+      where: {account: {userId: 'owner'}, pending: false, date: {gte: hasRollover && earliestBudget && earliestBudget < timelineMonths[0] ? monthStart(earliestBudget) : timelineMonths[0], lt: transactionEnd}},
       include: {account: {select: {currency: true, type: true, subtype: true}}}, orderBy: {date: 'desc'}
     }),
     db.account.findMany({where: {userId: 'owner'}, select: {id: true, userId: true, name: true, connectionId: true, mask: true, type: true, subtype: true, currency: true, currentBalance: true, connection: {select: {provider: true, status: true, institutionName: true, lastSyncedAt: true}}, _count: {select: {transactions: true}}}}),
